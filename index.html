@@ -201,6 +201,51 @@ function readBr(){return [...document.querySelectorAll("#sf .br")].map(r=>{const
 function addBr(){S.cfg.br=readBr().concat([{n:"Gudang baru",lat:"",lng:"",r:100}]);S.msg={t:"ok",m:"Lokasi ditambahkan. Isi koordinat lalu simpan."};render()}
 function delBr(j){const a=readBr();a.splice(j,1);S.cfg.br=a;S.msg={t:"wa",m:"Lokasi dihapus dari daftar. Tekan Simpan untuk menerapkan."};render()}
 function lokasiSaya(j){pos().then(p=>{const r=document.querySelectorAll("#sf .br")[j];r.querySelector("[name=lat]").value=p.coords.latitude.toFixed(6);r.querySelector("[name=lng]").value=p.coords.longitude.toFixed(6)}).catch(e=>{S.msg={t:"er",m:e.message};render()})}
+// ===== Isi koordinat otomatis: link Google Maps / koordinat / alamat =====
+function parseKoor(t){
+  t=String(t||"").trim();if(!t)return null;
+  try{t=decodeURIComponent(t.replace(/\+/g," "))}catch(e){}
+  const ok=(a,b)=>{a=+a;b=+b;if(Math.abs(a)>90&&Math.abs(b)<=90){const x=a;a=b;b=x}
+    return isFinite(a)&&isFinite(b)&&Math.abs(a)<=90&&Math.abs(b)<=180&&(a||b)?{lat:a,lng:b}:null};
+  const n="(-?\\d{1,3}(?:\\.\\d+)?)";let m;
+  if(/^https?:\/\//i.test(t)||/(google\.|goo\.gl)/i.test(t)){
+    for(const re of ["!3d"+n+"!4d"+n,"@"+n+","+n,"[?&](?:q|ll|query|destination|daddr|center|sll)="+n+"[,\\s]+"+n,"/(?:place|search)/"+n+",\\s*"+n]){
+      m=t.match(new RegExp(re));if(m){const p=ok(m[1],m[2]);if(p)return p}}
+    return null}
+  m=t.match(/^\(?\s*(-?\d{1,3}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)\s*\)?$/);
+  if(m){const p=ok(m[1],m[2]);if(p)return p}
+  m=t.match(/^(-?\d{1,3},\d{3,})\s*[;\s]\s*(-?\d{1,3},\d{3,})$/);
+  if(m){const p=ok(m[1].replace(",","."),m[2].replace(",","."));if(p)return p}
+  const d=[...t.matchAll(/(\d{1,3})\s*°\s*(?:(\d{1,2})\s*['′’]\s*)?(?:(\d{1,2}(?:\.\d+)?)\s*(?:["″”]|''|′′)\s*)?([NSEWnsew])/g)];
+  if(d.length===2){const v=x=>{const s=(+x[1])+(+(x[2]||0))/60+(+(x[3]||0))/3600;return /[SWsw]/.test(x[4])?-s:s};
+    const a=d.find(x=>/[NSns]/.test(x[4])),b=d.find(x=>/[EWew]/.test(x[4]));if(a&&b){const p=ok(v(a),v(b));if(p)return p}}
+  const f=t.match(/-?\d{1,3}\.\d{3,}/g);if(f&&f.length===2){const p=ok(f[0],f[1]);if(p)return p}
+  return null}
+const SHORT_MAPS=/^https?:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\/kgs|share\.google)\//i;
+function placeName(u){let m=/\/maps\/place\/([^\/@?]+)/.exec(u)||/[?&]q=([^&]+)/.exec(u);if(!m)return"";const x=m[1].replace(/\+/g," ");try{return decodeURIComponent(x)}catch(e){return x}}
+async function isiKoor(j,full){
+  const r=document.querySelectorAll("#sf .br")[j];if(!r)return;
+  const inp=r.querySelector("[name=cari]"),st=r.querySelector(".kst"),v=inp.value.trim(),tk=inp._tk=(inp._tk||0)+1;
+  const say=(c,h)=>{if(inp._tk===tk)st.innerHTML='<span class="'+c+'">'+h+"</span>"};
+  const fill=(p,note)=>{r.querySelector("[name=lat]").value=p.lat.toFixed(6);r.querySelector("[name=lng]").value=p.lng.toFixed(6);
+    say("ok","✓ Koordinat terisi: "+p.lat.toFixed(6)+", "+p.lng.toFixed(6)+(note?" ("+esc(note)+")":"")+' · <a target="_blank" rel="noopener" href="https://www.google.com/maps?q='+p.lat.toFixed(6)+","+p.lng.toFixed(6)+'">cek di peta</a>')};
+  if(!v){st.innerHTML="";return}
+  let p=parseKoor(v);if(p){fill(p);return}
+  if(!full){say("mu","Untuk alamat, tekan Enter atau tombol Cari.");return}
+  say("mu","Mencari…");
+  try{
+    let q=v;
+    if(/^https?:\/\//i.test(v)){
+      if(SHORT_MAPS.test(v)){
+        let x;try{x=await api("POST","/api/resolve-link",{url:v})}catch(e){
+          say("er",e.status===404||e.status===500?"Link pendek belum bisa dibaca server. Buka link itu di browser, salin link panjang dari address bar (atau salin koordinatnya), lalu tempel di sini.":esc(e.message));return}
+        p=parseKoor(x.url);if(p){fill(p,"dari link");return}
+        q=placeName(x.url)}
+      else q=placeName(v);
+      if(!q){say("er","Koordinat tidak ditemukan di link ini. Di Google Maps, klik kanan titiknya lalu klik angka koordinat untuk menyalin, kemudian tempel di sini.");return}}
+    const g=await api("POST","/api/geocode",{q});
+    fill({lat:g.lat,lng:g.lng},g.alamat)
+  }catch(e){say("er",esc(e.message||"Gagal mencari lokasi."))}}
 function rekap(){
   const m={},R=u=>m[u]||(m[u]={hadir:0,tel:0,mnt:0,cuti:0,br:new Set()});
   S.att.filter(a=>a.month===S.ym&&(!S.bf||a.br===S.bf)).forEach(a=>{const r=R(a.uid);r.hadir++;if(a.br)r.br.add(a.br);if(a.late>0){r.tel++;r.mnt+=a.late}});
@@ -287,8 +332,8 @@ function vRekap(){
 }
 function vSet(){
   const c=S.cfg,i=(n,l,v,t)=>"<div><label>"+l+'</label><input name="'+n+'" type="'+(t||"text")+'" value="'+esc(v)+'"></div>';
-  const rows=c.br.map((b,j)=>'<div class="row br" style="align-items:end;margin-bottom:6px"><div style="flex:2">'+i("n","Nama lokasi",b.n)+"</div>"+i("lat","Latitude",b.lat,"number").replace("<input",'<input step="any"')+i("lng","Longitude",b.lng,"number").replace("<input",'<input step="any"')+'<div style="flex:.6">'+i("r","Radius (m)",b.r,"number")+'</div><div style="flex:none;min-width:0;display:flex;gap:6px"><button class="btn sec" style="padding:9px" title="Pakai lokasi saya" onclick="lokasiSaya('+j+')">📍</button><button class="btn sec" style="padding:9px" title="Hapus" onclick="delBr('+j+')">✕</button></div></div>').join("");
-  return '<div class="card"><h2>Lokasi Head Office &amp; Cabang Gudang</h2><p class="mu" style="margin-top:0">Berdiri di lokasi tersebut lalu tekan 📍 untuk mengisi koordinat. Karyawan hanya bisa absen di dalam radius salah satu lokasi.</p><div id="sf">'+rows+'<div style="margin:8px 0"><button class="btn sec" onclick="addBr()">+ Tambah lokasi</button></div><h2 style="margin-top:14px">Jam Kerja</h2><div class="row">'+i("start","Jam masuk",c.start,"time")+i("end","Jam pulang",c.end,"time")+i("grace","Toleransi (menit)",c.grace,"number")+'</div><label><input type="checkbox" name="selfie" style="width:auto" '+(c.selfie?"checked":"")+'> Wajib selfie saat absen</label><label><input type="checkbox" name="out" style="width:auto" '+(c.out!==false?"checked":"")+'> Izinkan absen di luar radius (menunggu persetujuan HR)</label><div style="margin-top:10px"><button class="btn" onclick="simpan()">Simpan</button></div></div>'+msgH()+"</div>";
+  const rows=c.br.map((b,j)=>'<div class="row br" style="align-items:end;margin-bottom:6px"><div style="flex:2">'+i("n","Nama lokasi",b.n)+"</div>"+i("lat","Latitude",b.lat,"number").replace("<input",'<input step="any"')+i("lng","Longitude",b.lng,"number").replace("<input",'<input step="any"')+'<div style="flex:.6">'+i("r","Radius (m)",b.r,"number")+'</div><div style="flex:none;min-width:0;display:flex;gap:6px"><button class="btn sec" style="padding:9px" title="Pakai lokasi saya" onclick="lokasiSaya('+j+')">📍</button><button class="btn sec" style="padding:9px" title="Hapus" onclick="delBr('+j+')">✕</button></div><div style="flex:1 1 100%;min-width:0"><label>Tempel link Google Maps / koordinat, atau ketik alamat</label><div style="display:flex;gap:6px"><input name="cari" type="text" autocomplete="off" placeholder="https://maps.google.com/…  atau  -6.200000, 106.816666" oninput="isiKoor('+j+',false)" onpaste="setTimeout(()=>isiKoor('+j+',true),0)" onkeydown="if(event.keyCode===13){event.preventDefault();isiKoor('+j+',true)}"><button class="btn sec" style="width:auto;padding:9px 14px" onclick="isiKoor('+j+',true)">Cari</button></div><div class="kst mu" style="margin-top:4px;min-height:1em"></div></div></div>').join("");
+  return '<div class="card"><h2>Lokasi Head Office &amp; Cabang Gudang</h2><p class="mu" style="margin-top:0">Isi koordinat dengan salah satu cara: tempel link Google Maps atau koordinat (terisi otomatis), ketik alamat lalu tekan Cari, atau berdiri di lokasi tersebut lalu tekan 📍. Karyawan hanya bisa absen di dalam radius salah satu lokasi.</p><div id="sf">'+rows+'<div style="margin:8px 0"><button class="btn sec" onclick="addBr()">+ Tambah lokasi</button></div><h2 style="margin-top:14px">Jam Kerja</h2><div class="row">'+i("start","Jam masuk",c.start,"time")+i("end","Jam pulang",c.end,"time")+i("grace","Toleransi (menit)",c.grace,"number")+'</div><label><input type="checkbox" name="selfie" style="width:auto" '+(c.selfie?"checked":"")+'> Wajib selfie saat absen</label><label><input type="checkbox" name="out" style="width:auto" '+(c.out!==false?"checked":"")+'> Izinkan absen di luar radius (menunggu persetujuan HR)</label><div style="margin-top:10px"><button class="btn" onclick="simpan()">Simpan</button></div></div>'+msgH()+"</div>";
 }
 const fd=d=>p2(d.getDate())+" "+["Jan","Feb","Mar","Apr","Mei","Jun","Jul","Agu","Sep","Okt","Nov","Des"][d.getMonth()]+" "+d.getFullYear();
 function vDone(){
